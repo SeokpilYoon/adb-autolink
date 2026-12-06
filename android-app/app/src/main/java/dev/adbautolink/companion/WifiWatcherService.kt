@@ -52,6 +52,8 @@ class WifiWatcherService : Service() {
     private var locateAttempts = 0
     /** Last confirmed port: Wireless debugging sometimes comes back on the same one, which is the cheapest check. */
     private var lastAdbPort: Int? = null
+    /** Address the search runs against: a new one (DHCP moved the phone) starts the search over. */
+    private var locateIp: String? = null
     private val beacon = PortBeacon(
         keys = { prefs.wakeKeys },
         canWake = { prefs.remoteWake },
@@ -237,6 +239,11 @@ class WifiWatcherService : Service() {
         }
         // Another app may be holding the port for a moment: until it is ours, keep trying.
         if (!beacon.start(ipv4)) handler.postDelayed(evaluateRunnable, BIND_RETRY_MS)
+        if (ipv4 != locateIp) {
+            locateIp = ipv4
+            locateGeneration++
+            locateAttempts = 0
+        }
         if (!enabled) adbPort = null else if (adbPort == null) locatePort(ipv4)
     }
 
@@ -265,7 +272,19 @@ class WifiWatcherService : Service() {
     private fun beaconReply(): String? {
         val serial = prefs.deviceSerial ?: return null
         val on = AdbWifiController.isEnabled(this)
+        if (on && adbPort == null) handler.post(::onPortAsked)
         return "ADBAL2 serial=$serial port=${if (on) adbPort ?: 0 else 0} adb=${if (on) "on" else "off"}"
+    }
+
+    /**
+     * A set-up PC asked while the port is unknown, typically because the cheap searches failed and gave up.
+     * Search again, straight to the full scan: someone is waiting for this port now, so it is worth the cost.
+     */
+    private fun onPortAsked() {
+        val ip = locateIp ?: return
+        if (adbPort != null || locating || !AdbWifiController.isEnabled(this)) return
+        locateAttempts = MAX_LOCATE_ATTEMPTS - 1
+        locatePort(ip)
     }
 
     private fun enable(ssid: String): String {

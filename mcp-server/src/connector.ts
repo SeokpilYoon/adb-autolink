@@ -13,6 +13,7 @@ import {
   wakeKey,
   wakeTargets,
 } from "./beacon.js";
+import { findAdbPorts } from "./adbport.js";
 import { parseProofs, proveCommand } from "./companion.js";
 import { latestReport } from "./checkpoints.js";
 import { IS_MAC, type IosDevice, isAvailable, listIosDevices } from "./ios.js";
@@ -398,9 +399,11 @@ async function connectTarget(selector?: string): Promise<EnsureResult> {
   if (log.length) parts.push(`${t("connect.attempts")}\n${log.map((l) => `  - ${l}`).join("\n")}`);
   if (beacon.off.length) parts.push(t("beacon.adbOff", beacon.off.map((r) => `${r.serial} (${r.host})`).join(", ")));
   if (beacon.refused.length) parts.push(t("beacon.notPaired", beacon.refused.map((r) => `${r.serial} (${r.host})`).join(", ")));
+  for (const r of beacon.portUnknown) parts.push(t("beacon.portUnknown", `${r.serial} (${r.host})`, r.host));
   const unauthorized = devices.filter((d) => d.state === "unauthorized");
   if (unauthorized.length) parts.push(t("connect.unauthorized", unauthorized.map((d) => d.serial).join(", ")));
-  parts.push(troubleshootingHint());
+  // The phone was found and only its port is missing: Wi-Fi, pairing and firewall checks would mislead.
+  if (!beacon.portUnknown.length) parts.push(troubleshootingHint());
   throw new DeviceSelectionError(parts.join("\n\n"));
 }
 
@@ -417,15 +420,16 @@ async function connectViaBeacon(
   devices: DeviceInfo[],
   aliases: AliasMap,
   log: string[],
-): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[] }> {
+): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[]; portUnknown: BeaconReply[] }> {
   const off: BeaconReply[] = [];
   const refused: BeaconReply[] = [];
-  if (selector && splitHostPort(selector.trim())) return { off, refused };
+  const portUnknown: BeaconReply[] = [];
+  if (selector && splitHostPort(selector.trim())) return { off, refused, portUnknown };
   const known = knownCandidates();
   const targets = (selector ? matchSelector(selector, known, aliases) : known) as DeviceInfo[];
   const onlinePhys = new Set(devices.filter(online).map((d) => d.physicalSerial));
   const wanted = new Set(targets.map((t) => t.physicalSerial).filter((s): s is string => !!s && !onlinePhys.has(s)));
-  if (wanted.size === 0) return { off, refused };
+  if (wanted.size === 0) return { off, refused, portUnknown };
 
   const key = wakeKey();
   const lastHosts = [...new Set(targets.map((t) => (t.address ? splitHostPort(t.address)?.host : undefined)).filter((h): h is string => !!h))];
@@ -464,9 +468,18 @@ async function connectViaBeacon(
 
   const connected: DeviceInfo[] = [];
   for (const r of mine) {
-    if (!r.adbOn || !r.port) {
-      log.push(`beacon ${r.host}: ${r.serial} answered, Wireless debugging ${r.adbOn ? "on but port unknown" : "OFF"}`);
-      if (!r.adbOn) off.push(r);
+    if (!r.adbOn) {
+      log.push(`beacon ${r.host}: ${r.serial} answered, Wireless debugging OFF`);
+      off.push(r);
+      continue;
+    }
+    if (!r.port) {
+      // The phone that proved itself says Wireless debugging is on but could not find its port: look for it.
+      log.push(`beacon ${r.host}: ${r.serial} answered, Wireless debugging on but port unknown`);
+      const found = await connectByScan(r, devices, log);
+      if (found.address) connected.push({ serial: "", physicalSerial: r.serial, address: found.address, state: "known" });
+      else if (found.refused) refused.push(r);
+      else portUnknown.push(r);
       continue;
     }
     const address = `${r.host}:${r.port}`;
@@ -479,10 +492,54 @@ async function connectViaBeacon(
       connected.push(target);
     } else refused.push(r);
   }
-  if (connected.length === 0) return { off, refused };
+  if (connected.length === 0) return { off, refused, portUnknown };
   let current = devices;
   current = await waitForOnline(() => pick(selector, current, aliases), (d) => (current = d), isTargetOf(connected));
-  return { hit: await pickLive(selector, current, aliases, log), off, refused };
+  return { hit: await pickLive(selector, current, aliases, log), off, refused, portUnknown };
+}
+
+/** ro.serialno through a fresh transport, retried while it settles; undefined if it never answers. */
+async function serialOf(address: string): Promise<string | undefined> {
+  for (let i = 0; i < 4; i++) {
+    const r = await runAdb(["shell", "getprop", "ro.serialno"], { serial: address, timeoutMs: 5_000, allowFailure: true }).catch(() => undefined);
+    const s = r?.code === 0 ? r.stdout.trim() : "";
+    if (s) return s;
+    await sleep(500);
+  }
+  return undefined;
+}
+
+/**
+ * Scan the phone for its Wireless debugging port and connect to it. Only ports that answer the adb
+ * handshake are tried, a connection is kept only if the phone behind it reports the serial the beacon
+ * proved, and every address that did not work is disconnected so no offline entry is left behind.
+ */
+async function connectByScan(r: BeaconReply, devices: DeviceInfo[], log: string[]): Promise<{ address?: string; refused?: boolean }> {
+  const started = Date.now();
+  const ports = await findAdbPorts(r.host);
+  log.push(`scanned ${r.host} for Wireless debugging: ${ports.length ? `adb answers on ${ports.join(", ")}` : "no adb port"} (${Math.round((Date.now() - started) / 1000)} s)`);
+  let refusedAny = false;
+  for (const port of ports) {
+    const address = `${r.host}:${port}`;
+    await cleanupStale(devices, { serial: "", physicalSerial: r.serial, address, state: "known" }, log);
+    const c = await adbConnect(address);
+    log.push(`adb connect ${address} (scan, ${r.serial}): ${c.message}`);
+    if (!c.ok) {
+      refusedAny = true;
+      await adbDisconnect(address);
+      continue;
+    }
+    const serial = await serialOf(address);
+    if (serial !== r.serial) {
+      log.push(`disconnected ${address}: it reports ${serial ? `serial ${serial}` : "no serial"}, not ${r.serial}`);
+      await adbDisconnect(address);
+      continue;
+    }
+    addressSerialCache.set(address, serial);
+    rememberDevice(r.serial, { lastAddress: address });
+    return { address };
+  }
+  return { refused: refusedAny };
 }
 
 /** Poll `adb devices` briefly until the predicate selects a device (connect can take a moment to settle). */
