@@ -16,6 +16,8 @@ Release pages are generated from these sections.
 - **A phone that is found but cannot tell its port is now connected anyway.** When the ADB Autolink app answers with Wireless debugging on but no port, the plugin scans that phone for the port itself (about 20 seconds). It tries only ports that answer the adb handshake, keeps the connection only if the phone reports the serial the app proved, disconnects every address that did not work and saves the new address. If nothing is found, the error now asks for just the port shown on the Wireless debugging screen, instead of general Wi-Fi and pairing checks.
 - **The app no longer gives up looking for its port.** It used to stop after five failed searches until Wireless debugging restarted, and did not search again when the phone got a new IP address. It now starts over on a new address, and a PC asking while the port is unknown makes it search again with a full scan.
 
+- **Dependencies:** cross-spawn, hono and @hono/node-server updated for advisories published after v0.6.1 (one critical, in cross-spawn). They come in through the MCP SDK, and the bundled plugin was unchanged by the update; `npm audit` reports none again.
+
 ## v0.6.1 - Security fixes for remote wake
 
 **Upgrade if you installed v0.6.0.** Run `/plugin update adb-autolink`, restart Claude Code, then run `install_companion_app` once per phone while it is connected. The network protocol changed: a v0.6.0 app is no longer woken by this version, and phones keep their pairing. The findings and what was and wasn't tested are in [SECURITY.md](https://github.com/SeokpilYoon/adb-autolink/blob/main/SECURITY.md#security-review).
