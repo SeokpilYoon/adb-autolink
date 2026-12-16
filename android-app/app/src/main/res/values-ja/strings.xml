@@ -62,10 +62,14 @@
 
     <string name="remote_wake_label">PC からのオンを許可</string>
     <string name="remote_wake_hint">このアプリで設定した PC は、許可した Wi-Fi でワイヤレス デバッグをオンにできます。自動接続がオフでもオンになり、そのたびに通知が表示されます。これをオフにすると、自動接続がオフの間はバックグラウンドの動作がすべて止まります。</string>
+    <string name="start_at_boot_label">再起動の直後に開始</string>
+    <string name="start_at_boot_hint">オンにすると、スマートフォンの再起動後、ロックを解除する前でも数秒でワイヤレス デバッグが再びオンになり、PC から再接続できます。オフにすると、ロックを解除するまで待つため、さらに数分かかることがあります。</string>
     <string name="forget_pcs">登録済みの PC をすべて削除</string>
     <string name="forget_pcs_done">PC を削除しました。再設定するには install_companion_app を実行してください。</string>
     <string name="woken_title">PC がワイヤレス デバッグをオンにしました</string>
     <string name="woken_text">心当たりがない場合は、自動接続をオフにし、詳細設定の「登録済みの PC をすべて削除」をタップしてください。</string>
+    <string name="auth_restored_title">承認期限を無効のままにしました</string>
+    <string name="auth_restored_text">開発者向けオプションがリセットされ、7 日間の承認期限が再び有効になりました。このままでは 1 週間後にスマートフォンが PC を忘れます。ADB Autolink が再び無効にしました。期限を使う場合は、詳細設定の「7 日間の承認期限を無効にする」をオフにしてください。</string>
     <string name="language_label">アプリの言語</string>
     <string name="change_language">変更</string>
 

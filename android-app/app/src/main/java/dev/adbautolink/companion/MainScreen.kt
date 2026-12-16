@@ -581,6 +581,8 @@ private fun Advanced(status: Status, refresh: () -> Unit) {
                         )
                     }
                     Switch(checked = disabled, enabled = status.secureSettings, onCheckedChange = { on ->
+                        // First, so the service keeps this choice instead of restoring the old one.
+                        Prefs(context).authTimeoutOff = on
                         context.toastIfError(AdbWifiController.setAuthTimeoutDisabled(context, on))
                         refresh()
                     })
@@ -598,6 +600,15 @@ private fun Advanced(status: Status, refresh: () -> Unit) {
                     })
                 }
                 Text(stringResource(R.string.remote_wake_hint), fontSize = 13.sp, lineHeight = 18.sp, color = c.muted)
+                var startAtBoot by remember { mutableStateOf(Prefs(context).startAtBoot) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.start_at_boot_label), Modifier.weight(1f), color = c.ink)
+                    Switch(checked = startAtBoot, onCheckedChange = { on ->
+                        startAtBoot = on
+                        Prefs(context).startAtBoot = on
+                    })
+                }
+                Text(stringResource(R.string.start_at_boot_hint), fontSize = 13.sp, lineHeight = 18.sp, color = c.muted)
                 TextButton(contentPadding = FlushLeft, onClick = {
                     Prefs(context).forgetPcs()
                     WifiWatcherService.sync(context)

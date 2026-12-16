@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { runAdb } from "./adb.js";
 import {
@@ -400,10 +401,11 @@ async function connectTarget(selector?: string): Promise<EnsureResult> {
   if (beacon.off.length) parts.push(t("beacon.adbOff", beacon.off.map((r) => `${r.serial} (${r.host})`).join(", ")));
   if (beacon.refused.length) parts.push(t("beacon.notPaired", beacon.refused.map((r) => `${r.serial} (${r.host})`).join(", ")));
   for (const r of beacon.portUnknown) parts.push(t("beacon.portUnknown", `${r.serial} (${r.host})`, r.host));
+  if (beacon.silent.length) parts.push(t("beacon.noApp", beacon.silent.join(", ")));
   const unauthorized = devices.filter((d) => d.state === "unauthorized");
   if (unauthorized.length) parts.push(t("connect.unauthorized", unauthorized.map((d) => d.serial).join(", ")));
   // The phone was found and only its port is missing: Wi-Fi, pairing and firewall checks would mislead.
-  if (!beacon.portUnknown.length) parts.push(troubleshootingHint());
+  if (!beacon.portUnknown.length && !beacon.silent.length) parts.push(troubleshootingHint());
   throw new DeviceSelectionError(parts.join("\n\n"));
 }
 
@@ -420,16 +422,17 @@ async function connectViaBeacon(
   devices: DeviceInfo[],
   aliases: AliasMap,
   log: string[],
-): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[]; portUnknown: BeaconReply[] }> {
+): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[]; portUnknown: BeaconReply[]; silent: string[] }> {
   const off: BeaconReply[] = [];
   const refused: BeaconReply[] = [];
   const portUnknown: BeaconReply[] = [];
-  if (selector && splitHostPort(selector.trim())) return { off, refused, portUnknown };
+  const silent: string[] = [];
+  if (selector && splitHostPort(selector.trim())) return { off, refused, portUnknown, silent };
   const known = knownCandidates();
   const targets = (selector ? matchSelector(selector, known, aliases) : known) as DeviceInfo[];
   const onlinePhys = new Set(devices.filter(online).map((d) => d.physicalSerial));
   const wanted = new Set(targets.map((t) => t.physicalSerial).filter((s): s is string => !!s && !onlinePhys.has(s)));
-  if (wanted.size === 0) return { off, refused, portUnknown };
+  if (wanted.size === 0) return { off, refused, portUnknown, silent };
 
   const key = wakeKey();
   const lastHosts = [...new Set(targets.map((t) => (t.address ? splitHostPort(t.address)?.host : undefined)).filter((h): h is string => !!h))];
@@ -451,6 +454,20 @@ async function connectViaBeacon(
     const hosts = subnetHosts().filter((h) => !lastHosts.includes(h));
     mine = await ask(hosts, true);
     log.push(`beacon: scanned ${hosts.length} hosts on the local subnets, ${mine.length} remembered phone(s) answered`);
+  }
+  if (mine.length === 0 && lastHosts.length) {
+    // The phone is on the network but its app is silent: right after a reboot the app may not have started
+    // yet (it waits for the first unlock if starting at boot is off, and before v0.6.3 always did). Give it a minute.
+    const alive = (await Promise.all(lastHosts.map(async (h) => ((await pings(h)) ? h : undefined)))).filter((h): h is string => !!h);
+    if (alive.length) {
+      log.push(`beacon: ${alive.join(", ")} answers ping but not the app; waiting up to ${APP_WAIT_MS / 1000} s for it to start`);
+      for (const end = Date.now() + APP_WAIT_MS; mine.length === 0 && Date.now() < end; ) {
+        await sleep(5_000);
+        mine = await ask(alive, false);
+      }
+      log.push(`beacon: ${mine.length ? "the app answered" : "the app never answered"}`);
+      if (mine.length === 0) silent.push(...alive);
+    }
   }
   for (const r of mine) if (r.verified) rememberDevice(r.serial, { provesKey: true });
   const woken = new Set<string>();
@@ -490,12 +507,32 @@ async function connectViaBeacon(
     if (c.ok) {
       rememberDevice(r.serial, { lastAddress: address });
       connected.push(target);
+    } else if (isClosedPort(c.message)) {
+      // Nothing listens there: the app handed out a port adbd has left (apps before v0.6.3). Look for it.
+      await adbDisconnect(address);
+      const found = await connectByScan(r, devices, log);
+      if (found.address) connected.push({ serial: "", physicalSerial: r.serial, address: found.address, state: "known" });
+      else if (found.refused) refused.push(r);
+      else portUnknown.push(r);
     } else refused.push(r);
   }
-  if (connected.length === 0) return { off, refused, portUnknown };
+  if (connected.length === 0) return { off, refused, portUnknown, silent };
   let current = devices;
   current = await waitForOnline(() => pick(selector, current, aliases), (d) => (current = d), isTargetOf(connected));
-  return { hit: await pickLive(selector, current, aliases, log), off, refused, portUnknown };
+  return { hit: await pickLive(selector, current, aliases, log), off, refused, portUnknown, silent };
+}
+
+const APP_WAIT_MS = 60_000;
+
+/** adb connect failed because nothing listens on that port, as opposed to adbd rejecting this PC. */
+export const isClosedPort = (message: string): boolean => /cannot connect|refused|10061|10060|timed out/i.test(message);
+
+/** One ICMP echo through the system ping (Windows prints a reply line even for "unreachable", so check TTL). */
+function pings(host: string): Promise<boolean> {
+  const args = process.platform === "win32" ? ["-n", "1", "-w", "1500", host] : ["-c", "1", "-W", process.platform === "darwin" ? "1500" : "2", host];
+  return new Promise((resolve) =>
+    execFile("ping", args, { timeout: 5_000, windowsHide: true }, (e, out) => resolve(!e && /ttl=/i.test(String(out)))),
+  );
 }
 
 /** ro.serialno through a fresh transport, retried while it settles; undefined if it never answers. */

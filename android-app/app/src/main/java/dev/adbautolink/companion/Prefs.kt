@@ -1,10 +1,11 @@
 package dev.adbautolink.companion
 
 import android.content.Context
+import android.os.UserManager
 import androidx.core.content.edit
 
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+    private val sp = storage(context).getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** Wireless debugging follows the Wi-Fi unless the user paused auto-connect, once a Wi-Fi is whitelisted. */
     val autoEnabled: Boolean get() = !paused && whitelist.isNotEmpty()
@@ -51,12 +52,46 @@ class Prefs(context: Context) {
         remove(KEY_BEACON_TOKENS)
     }
 
+    /**
+     * The user wants the 7-day adb authorization timeout off (set from the app, or by the PC setup).
+     * Null until the app has seen the setting once. Turning Developer options off resets it to 7 days.
+     */
+    var authTimeoutOff: Boolean?
+        get() = if (sp.contains(KEY_AUTH_OFF)) sp.getBoolean(KEY_AUTH_OFF, false) else null
+        set(value) = sp.edit { if (value == null) remove(KEY_AUTH_OFF) else putBoolean(KEY_AUTH_OFF, value) }
+
+    /**
+     * Start right after a restart, before the first unlock, so a PC can reconnect without anyone touching
+     * the phone. Off: wait for the first unlock, like versions before 0.6.3.
+     */
+    var startAtBoot: Boolean
+        get() = sp.getBoolean(KEY_START_AT_BOOT, true)
+        set(value) = sp.edit { putBoolean(KEY_START_AT_BOOT, value) }
+
     /** ro.serialno from the PC setup (apps cannot read it themselves), echoed in beacon replies. */
     var deviceSerial: String?
         get() = sp.getString(KEY_SERIAL, null)
         set(value) = sp.edit { putString(KEY_SERIAL, value) }
 
     private companion object {
+        const val FILE = "prefs"
+        const val KEY_AUTH_OFF = "auth_timeout_off"
+        const val KEY_START_AT_BOOT = "start_at_boot"
+        @Volatile var migrated = false
+
+        /**
+         * Device-protected storage, so the service can start right after a reboot, before the first unlock:
+         * otherwise Wireless debugging stays off until the user unlocks and Android delivers BOOT_COMPLETED,
+         * which on Samsung phones can take minutes. Older versions kept the file in credential storage;
+         * it is moved over the first time the phone is unlocked with this version.
+         */
+        fun storage(context: Context): Context {
+            val de = context.createDeviceProtectedStorageContext()
+            if (!migrated && context.getSystemService(UserManager::class.java).isUserUnlocked) {
+                migrated = de.moveSharedPreferencesFrom(context, FILE)
+            }
+            return de
+        }
         const val KEY_USER_OFF = "user_disabled"
         const val KEY_WHITELIST = "whitelist"
         const val KEY_SUGGESTED = "suggested_ssid"

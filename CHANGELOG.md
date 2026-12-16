@@ -11,6 +11,15 @@ All notable changes to adb-autolink are recorded here. Each version must match a
 
 Release pages are generated from these sections.
 
+## v0.6.3 - Reconnect after a restart
+
+**Update the app on each phone:** after `/plugin update adb-autolink` and a restart of Claude Code, run `install_companion_app` once per phone.
+
+- **Back within half a minute of a restart, before the phone is unlocked.** The app used to start only after the first unlock and Android's late BOOT_COMPLETED, which on a Galaxy S21 came almost two minutes after the unlock, so a PC trying in between found nothing. It now starts at LOCKED_BOOT_COMPLETED and keeps its settings in device-protected storage; on a test S21 Wireless debugging was back and adb connected 33 seconds after a restart, still locked. **Advanced > Start right after a restart** turns this off. See SECURITY.md for what device-protected storage means for the keys.
+- **The app no longer hands out a port that is gone.** adbd can come back on a new port without the setting changing; the app now checks its port before answering and looks again if it is closed. The plugin also scans for the real port when the port it was given is closed, instead of telling you to pair again.
+- **The authorization timeout stays off.** Turning Developer options off resets the 7-day authorization timeout to on, so a week later the phone forgets the PC. If you had turned it off, the app turns it off again and notifies you.
+- **Clearer errors:** "pair again" only when the phone actually rejects the PC's key; when the phone answers ping but the app does not, the plugin waits up to a minute and then says the app has not started.
+
 ## v0.6.2 - Connect when the port is unknown
 
 - **A phone that is found but cannot tell its port is now connected anyway.** When the ADB Autolink app answers with Wireless debugging on but no port, the plugin scans that phone for the port itself (about 20 seconds). It tries only ports that answer the adb handshake, keeps the connection only if the phone reports the serial the app proved, disconnects every address that did not work and saves the new address. If nothing is found, the error now asks for just the port shown on the Wireless debugging screen, instead of general Wi-Fi and pairing checks.

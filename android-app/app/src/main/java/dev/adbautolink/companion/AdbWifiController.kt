@@ -26,6 +26,8 @@ object AdbWifiController {
 
     val enabledUri: Uri get() = Settings.Global.getUriFor(ADB_WIFI_ENABLED)
 
+    val authTimeoutUri: Uri get() = Settings.Global.getUriFor(ADB_ALLOWED_CONNECTION_TIME)
+
     /** Returns null on success, otherwise an error message. */
     fun setEnabled(context: Context, enabled: Boolean): String? = write(context) {
         val cr = context.contentResolver

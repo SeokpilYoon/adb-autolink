@@ -62,10 +62,14 @@
 
     <string name="remote_wake_label">PC에서 켜기 허용</string>
     <string name="remote_wake_hint">이 앱으로 설정한 PC는 허용된 Wi-Fi에서 무선 디버깅을 켤 수 있습니다. 자동 연결이 꺼져 있어도 켜지며, 그때마다 알림이 뜹니다. 이 옵션을 끄면 자동 연결이 꺼져 있는 동안 백그라운드 동작이 모두 멈춥니다.</string>
+    <string name="start_at_boot_label">재시작 직후 바로 시작</string>
+    <string name="start_at_boot_hint">켜면 폰을 재시작한 뒤 잠금을 풀기 전에도 몇 초 안에 무선 디버깅이 다시 켜져 PC가 다시 연결할 수 있습니다. 끄면 폰 잠금을 풀 때까지 기다리며, 몇 분 더 걸릴 수 있습니다.</string>
     <string name="forget_pcs">등록된 PC 모두 삭제</string>
     <string name="forget_pcs_done">PC를 삭제했습니다. 다시 설정하려면 install_companion_app을 실행하세요.</string>
     <string name="woken_title">PC가 무선 디버깅을 켰습니다</string>
     <string name="woken_text">본인이 한 일이 아니면 자동 연결을 끄고 고급 메뉴에서 [등록된 PC 모두 삭제]를 누르세요.</string>
+    <string name="auth_restored_title">승인 만료를 계속 꺼 두었습니다</string>
+    <string name="auth_restored_text">개발자 옵션이 초기화되면서 7일 승인 만료가 다시 켜졌습니다. 그대로 두면 일주일 뒤 폰이 PC를 잊습니다. ADB Autolink가 다시 껐습니다. 만료를 쓰려면 고급 메뉴에서 [7일 승인 만료 사용 안 함]을 끄세요.</string>
     <string name="language_label">앱 언어</string>
     <string name="change_language">변경</string>
 

@@ -11,6 +11,12 @@
    - **Windows:** set the network profile to **Private**, and allow `adb.exe` through the firewall (UDP 5353 for mDNS, plus the TCP port).
    - Run `adb mdns check`. You need platform-tools 34 or newer.
 
+## The phone was restarted and cannot be found
+
+- Android turns Wireless debugging off on every restart. The app turns it back on, on an allowed Wi-Fi.
+- From v0.6.3 the app starts within about half a minute of a restart, even before you unlock the phone, unless **Advanced > Start right after a restart** is off. Then it waits for the first unlock, and Samsung phones can take a few more minutes to start it.
+- The plugin waits up to a minute for an app that is slow to start when the phone already answers ping.
+
 ## "Allow wireless debugging on this network?" keeps coming back
 
 - Android approves each **access point** (BSSID) separately, not each network name.
@@ -35,6 +41,8 @@
 ## The PC must re-authorize after a week
 
 Android revokes a paired PC that hasn't connected for 7 days. To stop this, turn on *Disable 7-day authorization timeout* in the app (`adb_allowed_connection_time=0`). Read [SECURITY.md](../SECURITY.md) first.
+
+Turning **Developer options** off resets this setting to 7 days. From v0.6.3 the app turns it off again and shows a notification. If the PC is refused right after you turned Developer options off and on, pair it again with `pair_device`.
 
 ## `input_text` refuses Korean or emoji
 

@@ -64,10 +64,14 @@
 
     <string name="remote_wake_label">Autoriser mon PC à l\'activer</string>
     <string name="remote_wake_hint">Les PC configurés avec cette application peuvent activer le débogage sans fil sur un Wi-Fi autorisé, même si la connexion automatique est désactivée. Le téléphone vous prévient à chaque fois. Désactivez cette option pour tout arrêter en arrière-plan tant que la connexion automatique est désactivée.</string>
+    <string name="start_at_boot_label">Démarrer juste après un redémarrage</string>
+    <string name="start_at_boot_hint">Activé : après un redémarrage du téléphone, le débogage sans fil revient en quelques secondes, même avant le déverrouillage, pour que le PC puisse se reconnecter. Désactivé : l\'application attend que vous déverrouilliez le téléphone, ce qui peut prendre quelques minutes de plus.</string>
     <string name="forget_pcs">Oublier tous les PC</string>
     <string name="forget_pcs_done">PC oubliés. Exécutez install_companion_app pour en configurer un à nouveau.</string>
     <string name="woken_title">Un PC a activé le débogage sans fil</string>
     <string name="woken_text">Si ce n\'est pas vous, désactivez la connexion automatique et touchez Oublier tous les PC dans Avancé.</string>
+    <string name="auth_restored_title">Expiration de l’autorisation toujours désactivée</string>
+    <string name="auth_restored_text">Les options pour les développeurs ont été réinitialisées, ce qui a réactivé l’expiration après 7 jours : le téléphone oublierait votre PC au bout d’une semaine. ADB Autolink l’a de nouveau désactivée. Pour garder l’expiration, désactivez Désactiver l’expiration après 7 jours dans Avancé.</string>
     <string name="language_label">Langue de l’appli</string>
     <string name="change_language">Modifier</string>
 

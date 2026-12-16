@@ -64,10 +64,14 @@
 
     <string name="remote_wake_label">Permitir que mi PC la active</string>
     <string name="remote_wake_hint">Los PC configurados con esta app pueden activar la depuración inalámbrica en una Wi-Fi permitida, incluso con la conexión automática desactivada. El teléfono te avisa cada vez. Desactiva esto para detener todo en segundo plano mientras la conexión automática esté desactivada.</string>
+    <string name="start_at_boot_label">Iniciar justo después de reiniciar</string>
+    <string name="start_at_boot_hint">Activado: tras reiniciar el teléfono, la Depuración inalámbrica vuelve en segundos, incluso antes de desbloquearlo, para que el PC pueda reconectarse. Desactivado: la app espera a que desbloquees el teléfono, lo que puede tardar unos minutos más.</string>
     <string name="forget_pcs">Olvidar todos los PC</string>
     <string name="forget_pcs_done">PC olvidados. Ejecuta install_companion_app para volver a configurar uno.</string>
     <string name="woken_title">Un PC activó la depuración inalámbrica</string>
     <string name="woken_text">Si no fuiste tú, desactiva la conexión automática y toca Olvidar todos los PC en Avanzado.</string>
+    <string name="auth_restored_title">Caducidad de la autorización desactivada</string>
+    <string name="auth_restored_text">Las opciones de desarrollador se restablecieron y volvió a activarse la caducidad de 7 días, así que el teléfono olvidaría tu PC en una semana. ADB Autolink la desactivó de nuevo. Para mantener la caducidad, desactiva Desactivar la caducidad de 7 días en Avanzado.</string>
     <string name="language_label">Idioma de la app</string>
     <string name="change_language">Cambiar</string>
 

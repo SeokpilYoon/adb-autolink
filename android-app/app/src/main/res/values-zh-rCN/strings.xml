@@ -62,10 +62,14 @@
 
     <string name="remote_wake_label">允许电脑开启</string>
     <string name="remote_wake_hint">通过此应用设置的电脑可在允许的 Wi-Fi 上开启无线调试,即使自动连接已关闭,每次开启都会通知你。关闭此选项后,自动连接关闭期间所有后台活动都会停止。</string>
+    <string name="start_at_boot_label">重启后立即启动</string>
+    <string name="start_at_boot_hint">开启后,手机重启后即使尚未解锁,无线调试也会在几秒内重新开启,电脑可以重新连接。关闭后,应用会等到你解锁手机,可能要多等几分钟。</string>
     <string name="forget_pcs">删除所有已登记的电脑</string>
     <string name="forget_pcs_done">已删除电脑。如需重新设置,请运行 install_companion_app。</string>
     <string name="woken_title">电脑开启了无线调试</string>
     <string name="woken_text">如果不是你的操作,请关闭自动连接,并在“高级”中点按“删除所有已登记的电脑”。</string>
+    <string name="auth_restored_title">已保持停用授权过期</string>
+    <string name="auth_restored_text">开发者选项被重置,7 天授权过期重新启用,一周后手机会忘记你的电脑。ADB Autolink 已重新停用它。如需保留过期,请在“高级”中关闭“停用 7 天授权过期”。</string>
     <string name="language_label">应用语言</string>
     <string name="change_language">更改</string>
 

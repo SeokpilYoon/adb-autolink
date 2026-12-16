@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.net.InetAddress
 import java.util.concurrent.Executors
 
 /**
@@ -53,7 +54,7 @@ class WifiWatcherService : Service() {
     /** Last confirmed port: Wireless debugging sometimes comes back on the same one, which is the cheapest check. */
     private var lastAdbPort: Int? = null
     /** Address the search runs against: a new one (DHCP moved the phone) starts the search over. */
-    private var locateIp: String? = null
+    @Volatile private var locateIp: String? = null
     private val beacon = PortBeacon(
         keys = { prefs.wakeKeys },
         canWake = { prefs.remoteWake },
@@ -62,6 +63,9 @@ class WifiWatcherService : Service() {
     )
     private val adbObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) = onAdbWifiChanged()
+    }
+    private val authObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) = guardAuthTimeout()
     }
 
     private enum class State { IDLE, VERIFYING, DONE }
@@ -96,6 +100,8 @@ class WifiWatcherService : Service() {
         }
         monitor.start()
         contentResolver.registerContentObserver(AdbWifiController.enabledUri, false, adbObserver)
+        contentResolver.registerContentObserver(AdbWifiController.authTimeoutUri, false, authObserver)
+        guardAuthTimeout()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -110,6 +116,7 @@ class WifiWatcherService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(evaluateRunnable)
         contentResolver.unregisterContentObserver(adbObserver)
+        contentResolver.unregisterContentObserver(authObserver)
         // Fields may be uninitialized if startForeground threw in onCreate.
         if (::monitor.isInitialized) monitor.stop()
         locator.shutdownNow()
@@ -272,8 +279,24 @@ class WifiWatcherService : Service() {
     private fun beaconReply(): String? {
         val serial = prefs.deviceSerial ?: return null
         val on = AdbWifiController.isEnabled(this)
-        if (on && adbPort == null) handler.post(::onPortAsked)
-        return "ADBAL2 serial=$serial port=${if (on) adbPort ?: 0 else 0} adb=${if (on) "on" else "off"}"
+        var port = if (on) adbPort else null
+        // adbd can come back on a new port without the setting changing: never hand out a port that is gone.
+        val ip = locateIp
+        if (port != null && ip != null && !AdbPortLocator.isAdbTls(InetAddress.getByName(ip), port)) {
+            Log.i(TAG, "port $port no longer answers, looking again")
+            val stale = port
+            handler.post {
+                if (adbPort == stale) {
+                    adbPort = null
+                    locateGeneration++
+                    locateAttempts = 0
+                    onPortAsked()
+                }
+            }
+            port = null
+        }
+        if (on && port == null) handler.post(::onPortAsked)
+        return "ADBAL2 serial=$serial port=${port ?: 0} adb=${if (on) "on" else "off"}"
     }
 
     /**
@@ -285,6 +308,41 @@ class WifiWatcherService : Service() {
         if (adbPort != null || locating || !AdbWifiController.isEnabled(this)) return
         locateAttempts = MAX_LOCATE_ATTEMPTS - 1
         locatePort(ip)
+    }
+
+    /**
+     * Turning Developer options off resets them, the 7-day authorization timeout included, and the next time
+     * Wireless debugging comes on the phone starts forgetting this PC after a week. Keep the user's choice.
+     */
+    private fun guardAuthTimeout() {
+        if (!AdbWifiController.hasPermission(this)) return
+        val off = AdbWifiController.allowedConnectionTimeMs(this) == 0L
+        when {
+            off -> prefs.authTimeoutOff = true
+            prefs.authTimeoutOff == null -> prefs.authTimeoutOff = false
+            prefs.authTimeoutOff == true -> {
+                if (AdbWifiController.setAuthTimeoutDisabled(this, true) != null) return
+                Log.i(TAG, "authorization timeout was reset; turned it off again")
+                notifyAuthRestored()
+            }
+        }
+    }
+
+    private fun notifyAuthRestored() {
+        val open = PendingIntent.getActivity(
+            this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        notifications.notify(
+            AUTH_ID,
+            NotificationCompat.Builder(this, CHANNEL_ALERT)
+                .setSmallIcon(R.drawable.ic_tile)
+                .setContentTitle(getString(R.string.auth_restored_title))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.auth_restored_text)))
+                .setContentText(getString(R.string.auth_restored_text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
     }
 
     private fun enable(ssid: String): String {
@@ -334,6 +392,7 @@ class WifiWatcherService : Service() {
         private const val STATUS_ID = 1
         private const val ALERT_ID = 2
         private const val WOKEN_ID = 3
+        private const val AUTH_ID = 4
         private const val DEBOUNCE_MS = 1_500L
         private const val VERIFY_MS = 3_000L
         private const val RETRY_MS = 2_000L
