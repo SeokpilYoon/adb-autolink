@@ -291,6 +291,8 @@ export interface KnownDevice {
   model?: string;
   product?: string;
   lastAddress?: string;
+  /** Wi-Fi MAC seen at lastAddress when this PC last connected there; dropped whenever lastAddress changes. */
+  lastMac?: string;
   lastSeen?: string;
   /** The automatic model-name alias was handled (given, or the phone already had one). Never redone. */
   autoAlias?: boolean;
@@ -307,6 +309,7 @@ export function forgetAddress(serial: string): void {
   const all = loadKnownDevices();
   if (!all[serial]?.lastAddress) return;
   delete all[serial]!.lastAddress;
+  delete all[serial]!.lastMac;
   writeJson("devices.json", all);
 }
 
@@ -317,7 +320,9 @@ export function loadKnownDevices(): Record<string, KnownDevice> {
 export function rememberDevice(physicalSerial: string, info: KnownDevice): void {
   const all = loadKnownDevices();
   const prev = all[physicalSerial] ?? {};
-  const next = { ...prev, ...Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) };
+  const next: KnownDevice = { ...prev, ...Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) };
+  // A MAC belongs to the address it was seen at: a new address without one must not inherit the old one.
+  if (info.lastAddress !== undefined && info.lastAddress !== prev.lastAddress && info.lastMac === undefined) delete next.lastMac;
   const unchanged = JSON.stringify(prev) === JSON.stringify({ ...next, lastSeen: prev.lastSeen });
   // Unchanged facts still refresh lastSeen now and then, so "last connected" stays meaningful.
   const fresh = !!prev.lastSeen && Date.now() - Date.parse(prev.lastSeen) < LAST_SEEN_REFRESH_MS;

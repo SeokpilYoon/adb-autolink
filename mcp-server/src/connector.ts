@@ -15,6 +15,7 @@ import {
   wakeTargets,
 } from "./beacon.js";
 import { findAdbPorts } from "./adbport.js";
+import { neighborMac } from "./neighbor.js";
 import { parseProofs, proveCommand } from "./companion.js";
 import { latestReport } from "./checkpoints.js";
 import { IS_MAC, type IosDevice, isAvailable, listIosDevices } from "./ios.js";
@@ -293,7 +294,7 @@ async function isGenuine(d: DeviceInfo, selector: string | undefined): Promise<b
 
 async function ensureConnectedUnlocked(selector?: string): Promise<EnsureResult> {
   const first = await connectTarget(selector);
-  if (await isGenuine(first.device, selector)) return first;
+  if (await isGenuine(first.device, selector)) return remembered(first);
   // Drop the impostor, and with it the address it may have planted, then look for the real phone.
   const drop = async (r: EnsureResult) => {
     await adbDisconnect(r.device.serial);
@@ -305,9 +306,24 @@ async function ensureConnectedUnlocked(selector?: string): Promise<EnsureResult>
   const notProven = new DeviceSelectionError(t("connect.notProven", selector ?? first.device.serial));
   const second = await connectTarget(selector).catch(() => undefined);
   if (!second) throw notProven;
-  if (await isGenuine(second.device, selector)) return second;
+  if (await isGenuine(second.device, selector)) return remembered(second);
   await drop(second);
   throw notProven;
+}
+
+/**
+ * Note the Wi-Fi MAC at the address the phone is connected through, once per address, so a later search can
+ * tell that DHCP gave that address to another device (see connectViaBeacon).
+ */
+async function remembered(r: EnsureResult): Promise<EnsureResult> {
+  const phys = r.device.physicalSerial;
+  const host = r.device.address ? splitHostPort(r.device.address)?.host : undefined;
+  const k = phys ? loadKnownDevices()[phys] : undefined;
+  if (phys && host && k && k.lastAddress === r.device.address && !k.lastMac) {
+    const lastMac = await neighborMac(host);
+    if (lastMac) rememberDevice(phys, { lastMac });
+  }
+  return r;
 }
 
 async function connectTarget(selector?: string): Promise<EnsureResult> {
@@ -402,6 +418,7 @@ async function connectTarget(selector?: string): Promise<EnsureResult> {
   if (beacon.refused.length) parts.push(t("beacon.notPaired", beacon.refused.map((r) => `${r.serial} (${r.host})`).join(", ")));
   for (const r of beacon.portUnknown) parts.push(t("beacon.portUnknown", `${r.serial} (${r.host})`, r.host));
   if (beacon.silent.length) parts.push(t("beacon.noApp", beacon.silent.join(", ")));
+  if (beacon.moved.length) parts.push(t("beacon.moved", beacon.moved.join(", ")));
   const unauthorized = devices.filter((d) => d.state === "unauthorized");
   if (unauthorized.length) parts.push(t("connect.unauthorized", unauthorized.map((d) => d.serial).join(", ")));
   // The phone was found and only its port is missing: Wi-Fi, pairing and firewall checks would mislead.
@@ -422,17 +439,18 @@ async function connectViaBeacon(
   devices: DeviceInfo[],
   aliases: AliasMap,
   log: string[],
-): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[]; portUnknown: BeaconReply[]; silent: string[] }> {
+): Promise<{ hit?: DeviceInfo; off: BeaconReply[]; refused: BeaconReply[]; portUnknown: BeaconReply[]; silent: string[]; moved: string[] }> {
   const off: BeaconReply[] = [];
   const refused: BeaconReply[] = [];
   const portUnknown: BeaconReply[] = [];
   const silent: string[] = [];
-  if (selector && splitHostPort(selector.trim())) return { off, refused, portUnknown, silent };
+  const moved: string[] = [];
+  if (selector && splitHostPort(selector.trim())) return { off, refused, portUnknown, silent, moved };
   const known = knownCandidates();
   const targets = (selector ? matchSelector(selector, known, aliases) : known) as DeviceInfo[];
   const onlinePhys = new Set(devices.filter(online).map((d) => d.physicalSerial));
   const wanted = new Set(targets.map((t) => t.physicalSerial).filter((s): s is string => !!s && !onlinePhys.has(s)));
-  if (wanted.size === 0) return { off, refused, portUnknown, silent };
+  if (wanted.size === 0) return { off, refused, portUnknown, silent, moved };
 
   const key = wakeKey();
   const lastHosts = [...new Set(targets.map((t) => (t.address ? splitHostPort(t.address)?.host : undefined)).filter((h): h is string => !!h))];
@@ -458,7 +476,17 @@ async function connectViaBeacon(
   if (mine.length === 0 && lastHosts.length) {
     // The phone is on the network but its app is silent: right after a reboot the app may not have started
     // yet (it waits for the first unlock if starting at boot is off, and before v0.6.3 always did). Give it a minute.
-    const alive = (await Promise.all(lastHosts.map(async (h) => ((await pings(h)) ? h : undefined)))).filter((h): h is string => !!h);
+    const answering = (await Promise.all(lastHosts.map(async (h) => ((await pings(h)) ? h : undefined)))).filter((h): h is string => !!h);
+    // DHCP may have handed the phone's old address to another device: that one answers ping, not the phone.
+    const alive: string[] = [];
+    for (const h of answering) {
+      const now = await neighborMac(h);
+      const was = targets.filter((t) => t.address && splitHostPort(t.address)?.host === h).map((t) => loadKnownDevices()[t.physicalSerial!]?.lastMac);
+      if (now && was.length && was.every((m) => m && m !== now)) {
+        log.push(`beacon: ${h} answers ping, but its MAC changed since the phone was there: another device has that address now`);
+        moved.push(h);
+      } else alive.push(h);
+    }
     if (alive.length) {
       log.push(`beacon: ${alive.join(", ")} answers ping but not the app; waiting up to ${APP_WAIT_MS / 1000} s for it to start`);
       for (const end = Date.now() + APP_WAIT_MS; mine.length === 0 && Date.now() < end; ) {
@@ -516,10 +544,10 @@ async function connectViaBeacon(
       else portUnknown.push(r);
     } else refused.push(r);
   }
-  if (connected.length === 0) return { off, refused, portUnknown, silent };
+  if (connected.length === 0) return { off, refused, portUnknown, silent, moved };
   let current = devices;
   current = await waitForOnline(() => pick(selector, current, aliases), (d) => (current = d), isTargetOf(connected));
-  return { hit: await pickLive(selector, current, aliases, log), off, refused, portUnknown, silent };
+  return { hit: await pickLive(selector, current, aliases, log), off, refused, portUnknown, silent, moved };
 }
 
 const APP_WAIT_MS = 60_000;

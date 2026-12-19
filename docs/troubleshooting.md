@@ -16,6 +16,7 @@
 - Android turns Wireless debugging off on every restart. The app turns it back on, on an allowed Wi-Fi.
 - From v0.6.3 the app starts within about half a minute of a restart, even before you unlock the phone, unless **Advanced > Start right after a restart** is off. Then it waits for the first unlock, and Samsung phones can take a few more minutes to start it.
 - The plugin waits up to a minute for an app that is slow to start when the phone already answers ping.
+- A restart can also give the phone a new IP address, and the old one can go to another device. From v0.6.4 the plugin notices this (the address now has a different network hardware address) and does not wait for the app there. If the phone was asleep and missed the search, wake its screen and try again.
 
 ## "Allow wireless debugging on this network?" keeps coming back
 

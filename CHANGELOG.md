@@ -11,6 +11,14 @@ All notable changes to adb-autolink are recorded here. Each version must match a
 
 Release pages are generated from these sections.
 
+## v0.6.4 - Notice when a phone's old address went to another device
+
+The plugin is the only change: the app stays at its v0.6.3 behaviour, so phones that already run v0.6.3 do not need `install_companion_app` (v0.6.4 only renumbers it).
+
+- **No minute of waiting at an address the phone has left.** After a restart DHCP can give the phone a new address and its old one to another device. When the search found no phone, v0.6.3 saw that other device answer ping at the old address, waited a minute for an app that was never there and then said the app had not started. The plugin now remembers the phone's Wi-Fi hardware (MAC) address after connecting, checks it against the PC's ARP table, skips the wait when another device holds the address, and says the phone has probably moved and is asleep. In a test this ended in 18 seconds instead of 85. A phone whose MAC was not yet recorded, or whose address is still its own, is waited for as before.
+
+- **Dependencies:** vite, a test-only dependency, updated for a critical advisory published after v0.6.3. The bundled plugin does not include it; `npm audit` reports none again.
+
 ## v0.6.3 - Reconnect after a restart
 
 **Update the app on each phone:** after `/plugin update adb-autolink` and a restart of Claude Code, run `install_companion_app` once per phone.
